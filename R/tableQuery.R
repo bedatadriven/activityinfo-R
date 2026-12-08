@@ -79,8 +79,7 @@ queryTable <- function(form, columns, ..., truncateStrings = TRUE, asTibble = FA
       attr(df, "totalRows") <- columnSet$totalRows
       return(df)
     } else {
-      formTree <- getFormTree(formId)
-      columns = c(list("@id" = "_id", "@lastEditTime" = "_lastEditTime"), as.list(subformCountExpressions(prettyColumns(formTree), formTree)))
+      columns = c(list("@id" = "_id", "@lastEditTime" = "_lastEditTime"), prettyColumns(getFormTree(formId)))
     }
   }
 

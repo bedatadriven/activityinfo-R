@@ -4,7 +4,7 @@
 \alias{varNames}
 \title{Get the variable and/or column names for forms}
 \usage{
-varNames(x, style, addNames)
+varNames(x, style, addNames, ...)
 }
 \arguments{
 \item{x}{the form id, form schema, form tree, or remote records object.}
@@ -14,6 +14,11 @@ varNames(x, style, addNames)
 \item{addNames}{if TRUE will name the vector. Used internally to create
 column selection objects for \link{queryTable}. Typically a helper function such
 as \link{prettyColumns} should be used to create columns.}
+
+\item{...}{passed on to the method for form trees. Internally,
+\code{subformCount = TRUE} names each subform field by the number of its
+subrecords, \code{COUNT(<field>._id)}, to use the names as column expressions:
+in a formula, a bare subform field is the list of its subrecord ids.}
 }
 \description{
 This function provides the list of variable names in the

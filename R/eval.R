@@ -21,7 +21,7 @@ toActivityInfoFormula <- function(.data, expr) {
     chexpr2 <- rlang::as_name(expr2)
     
     if (chexpr2 %in% names(columns)) {
-      idVar <- subformCountExpressions(rlang::eval_tidy(expr2, data = columns), .data$formTree)
+      idVar <- rlang::eval_tidy(expr2, data = columns)
       if(grepl(x = idVar, pattern = "^[A-Za-z_][A-Za-z0-9_]*$")) {
         return(idVar)
       } else {

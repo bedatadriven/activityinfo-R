@@ -263,8 +263,8 @@ testthat::test_that("getRecords() works", {
   })
 
   testthat::test_that('getRecords() filters and sorts the subform column on the number of child records', {
-    # the column is still the subform field; the count is only asked for in the query
-    testthat::expect_identical(tblColumns(rcrdsMin)[["Children"]], childSubformFieldId)
+    testthat::expect_identical(tblColumns(rcrdsMin)[["Children"]], sprintf("COUNT(%s._id)", childSubformFieldId))
+    testthat::expect_identical(tblFieldTypes(rcrdsMin)[["Children"]], "Subform")
     
     withChildren <- rcrdsMin %>% filter(Children > 0) %>% collect()
     testthat::expect_equal(nrow(withChildren), 250L)

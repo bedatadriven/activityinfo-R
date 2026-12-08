@@ -1,8 +1,10 @@
 ## [5.1]
 Changes for servers where a bare subform field is a list:
-- ActivityInfo formulas now treat a bare subform field name as the list of its subrecord ids, not their number. `getRecords()` now asks for `COUNT(<field>._id)` in subform columns, so they still hold the number of subrecords on servers both before and after this change. So does `queryTable()` when it builds the columns itself (a filter, sort or window without columns)
-- `filter()` and `arrange()` on a subform column of a `getRecords()` object compare and sort the number of subrecords. Sorting on a bare subform field fails on servers where it is a list
+- ActivityInfo formulas now treat a bare subform field name as the list of its subrecord ids, not their number. The columns that `getRecords()`, `prettyColumns()` and `styledColumns()` create for a subform field are now `COUNT(<field>._id)`, so they still hold the number of subrecords on servers both before and after this change. This includes the columns `queryTable()` creates itself when given a filter, sort or window without columns, and `filter()` on a subform column of a `getRecords()` object
 - Columns passed to `queryTable()` by the caller are sent unchanged: a bare subform field now returns its record ids as text. Use `COUNT(<field>._id)` for the number of subrecords
+
+Fixes:
+- `arrange()` on a `getRecords()` object now sorts on the column's expression rather than its name, which the server could not always resolve as a formula
 
 Testing:
 - Tests for subform columns as counts and as lists, and for filtering and sorting on them

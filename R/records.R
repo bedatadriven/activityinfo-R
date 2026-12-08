@@ -704,7 +704,7 @@ prettyColumns <- function(x, select, ...) {
   styleId <- styleUI
   styleId$columnNames <- "id"
   
-  columns <- varNames(x, styleId, addNames = FALSE, subformCount = TRUE)
+  columns <- columnFormulas(x, styleId)
   names(columns) <- varNames(x, styleUI, addNames = FALSE)
   
   selectColumns(columns, select)
@@ -729,7 +729,7 @@ styledColumns <- function(x, select, style = defaultColumnStyle(), forceId = FAL
     styleVars$columnNames <- "id"
   }
 
-  columns <- varNames(x, styleVars, addNames = FALSE, subformCount = TRUE)
+  columns <- columnFormulas(x, styleVars)
   names(columns) <- varNames(x, style, addNames = FALSE)
 
   selectColumns(columns, select)
@@ -850,23 +850,32 @@ tidyselect_data_has_predicates.tbl_activityInfoRemoteRecords <- function(x) {
 #' @param addNames if TRUE will name the vector. Used internally to create 
 #' column selection objects for [activityinfo::queryTable]. Typically a helper function such 
 #' as [activityinfo::prettyColumns] should be used to create columns.
-#' @param ... passed on to the method for form trees. Internally, 
-#' \code{subformCount = TRUE} names each subform field by the number of its
-#' subrecords, \code{COUNT(<field>._id)}, to use the names as column expressions:
-#' in a formula, a bare subform field is the list of its subrecord ids.
 #' 
 #' @export
-varNames <- function(x, style, addNames, ...) {
+varNames <- function(x, style, addNames) {
   UseMethod("varNames")
 }
 
 #' @importFrom vctrs vec_as_names
 #' @exportS3Method varNames activityInfoFormTree
-varNames.activityInfoFormTree <- function(x, style = defaultColumnStyle(), addNames = FALSE, subformCount = FALSE, ...) {
-  # Internal helper function with recursion control. Returns the names together
-  # with a parallel logical vector that marks the subform fields.
+varNames.activityInfoFormTree <- function(x, style = defaultColumnStyle(), addNames = FALSE) {
+  vrNames <- formTreeVars(x, style)$names
+  
+  if (addNames) {
+    names(vrNames) <- vrNames
+  }
+  
+  vrNames
+}
+
+# The variables of a form tree in a column style. Returns a list with
+#  - names: the variable names, made unique and valid according to the style
+#  - elements: a list parallel to names with the form field schema of each 
+#    variable, or NULL for variables that are not form fields, such as "_id"
+formTreeVars <- function(x, style) {
+  # Internal helper function with recursion control
   varNamesHelper <- function(x, visitedFormIds) {
-    none <- list(names = character(), subform = logical())
+    none <- list(names = character(), elements = list())
     if (length(visitedFormIds) > style$maxDepth) return(none)
     
     fmSchema <- x$forms[[x$root]]
@@ -881,24 +890,21 @@ varNames.activityInfoFormTree <- function(x, style = defaultColumnStyle(), addNa
     visitedFormIds <- c(visitedFormIds, fmSchema$id)
     
     vrNames <- character()
-    isSubform <- logical()
+    vrElements <- list()
     
     if ("parentFormId" %in% names(fmSchema)) {
       parentSchema <- x$forms[[fmSchema$parentFormId]]    
       if (style$allReferenceFields) {
         parentVars <- varNamesHelper(list(root = fmSchema$parentFormId, forms = x$forms), visitedFormIds)
-        parentVarNames <- parentVars$names
-        parentIsSubform <- parentVars$subform
       } else {
-        parentVarNames <- unlist(lapply(parentSchema$elements, function(y) {
-          if (y$key) {
-            elementVarName(y, style)
-          }
-        }))
-        parentVarNames <- parentVarNames[lengths(parentVarNames) != 0]
-        parentIsSubform <- rep(FALSE, length(parentVarNames))
+        parentKeys <- Filter(function(y) isTRUE(y$key), parentSchema$elements)
+        parentVars <- list(
+          names = vapply(parentKeys, elementVarName, character(1), style = style),
+          elements = unname(parentKeys)
+        )
       }
       
+      parentVarNames <- parentVars$names
       if (length(parentVarNames) > 0) {
         if (identical(style$columnNames, "pretty")) {
           parentVarNames <- paste("Parent", parentVarNames, sep = " ")
@@ -908,16 +914,16 @@ varNames.activityInfoFormTree <- function(x, style = defaultColumnStyle(), addNa
       }
       
       vrNames <- c(vrNames, "@parent", parentVarNames)
-      isSubform <- c(isSubform, FALSE, parentIsSubform)
+      vrElements <- c(vrElements, list(NULL), parentVars$elements)
     }
     
     if (style$recordId) {
       vrNames <- c(vrNames, "_id")
-      isSubform <- c(isSubform, FALSE)
+      vrElements <- c(vrElements, list(NULL))
     }
     if (style$lastEditedTime) {
       vrNames <- c(vrNames, "_lastEditTime")
-      isSubform <- c(isSubform, FALSE)
+      vrElements <- c(vrElements, list(NULL))
     }
     
     elements <- do.call(c, lapply(fmSchema$elements, function(y) {
@@ -930,47 +936,62 @@ varNames.activityInfoFormTree <- function(x, style = defaultColumnStyle(), addNa
       )
     }))
     
-    vrNames <- c(vrNames, names(elements))
-    isSubform <- c(isSubform, vapply(elements, isSubformField, logical(1), USE.NAMES = FALSE))
-    
-    list(names = vrNames, subform = isSubform)
+    list(
+      names = c(vrNames, names(elements)),
+      elements = c(vrElements, unname(elements))
+    )
   }
   
   # Start recursion with empty visitedFormIds
   vars <- varNamesHelper(x, visitedFormIds = character())
   
   # Ensure unique and valid variable names
-  vrNames <- vctrs::vec_as_names(vars$names, repair = style[[".names_repair"]], quiet = TRUE)
+  vars$names <- vctrs::vec_as_names(vars$names, repair = style[[".names_repair"]], quiet = TRUE)
   
-  if (subformCount) {
-    vrNames[vars$subform] <- subformCountExpression(vrNames[vars$subform])
+  vars
+}
+
+# The formula of each column of a form, the counterpart of the labels from
+# varNames(). The style's column names (code, label or id) say how the formulas
+# refer to fields.
+#
+# A column's formula is the field's name, except for subform fields: in a
+# formula, a bare subform field is the list of its subrecords' ids, while a 
+# column holds their number, as in the web interface. COUNT(<field>._id) gives
+# that number on servers that treat a bare subform field as a count as well as
+# on those that treat it as a list.
+columnFormulas <- function(x, style) {
+  if (is.character(x)) {
+    x <- getFormTree(x)
+  } else if (inherits(x, "activityInfoFormSchema")) {
+    x <- getFormTree(x$id)
+  } else if (inherits(x, "tbl_activityInfoRemoteRecords")) {
+    return(unname(tblColumns(x)))
   }
+  stopifnot("activityInfoFormTree" %in% class(x))
   
-  if (addNames) {
-    names(vrNames) <- vrNames
-  }
-  
-  vrNames
+  vars <- formTreeVars(x, style)
+  formulas <- vars$names
+  isSubform <- vapply(vars$elements, isSubformField, logical(1))
+  formulas[isSubform] <- subformCountFormula(formulas[isSubform])
+  formulas
 }
 
 isSubformField <- function(element) {
   identical(element$type, "subform")
 }
 
-# The number of subrecords of the subform field at the given path. COUNT(<path>._id)
-# gives the same result on servers that treat a bare subform field as the count
-# of its subrecords and on those that treat it as the list of their ids.
-subformCountExpression <- function(path) {
-  sprintf("COUNT(%s._id)", path)
+subformCountFormula <- function(field) {
+  sprintf("COUNT(%s._id)", field)
 }
 
 #' @exportS3Method varNames activityInfoFormSchema
-varNames.activityInfoFormSchema <- function(x, style = defaultColumnStyle(), addNames = FALSE, ...) {
-  varNames(getFormTree(x$id), style, addNames, ...)
+varNames.activityInfoFormSchema <- function(x, style = defaultColumnStyle(), addNames = FALSE) {
+  varNames(getFormTree(x$id), style, addNames)
 }
 
 #' @exportS3Method varNames tbl_activityInfoRemoteRecords
-varNames.tbl_activityInfoRemoteRecords <- function(x, style = NULL, addNames = TRUE, ...) {
+varNames.tbl_activityInfoRemoteRecords <- function(x, style = NULL, addNames = TRUE) {
   y <- x$step$vars
   if (!addNames) {
     unname(y)
@@ -979,12 +1000,12 @@ varNames.tbl_activityInfoRemoteRecords <- function(x, style = NULL, addNames = T
 }
 
 #' @exportS3Method varNames character
-varNames.character <- function(x, style = defaultColumnStyle(), addNames = FALSE, ...) {
-  varNames(getFormTree(x), style, addNames, ...)
+varNames.character <- function(x, style = defaultColumnStyle(), addNames = FALSE) {
+  varNames(getFormTree(x), style, addNames)
 }
 
 #' @exportS3Method varNames activityInfo_tbl_df
-varNames.activityInfo_tbl_df <- function(x, style = NULL, addNames = TRUE, ...) {
+varNames.activityInfo_tbl_df <- function(x, style = NULL, addNames = TRUE) {
   warning("Getting the variable names from the collected remote records object. This can deviate from the data.frame columns if they have changed.")
   varNames(attr(x, "remoteRecords"), style = NULL, addNames)
 }
@@ -1193,10 +1214,10 @@ tbl.src_activityInfo <- function(src, formTree, style = defaultColumnStyle(),...
   idStyle <- style
   idStyle$columnNames <- "id"
 
-  # Keyed by column expression, as in step$columns
+  # Keyed by column formula, as in step$columns
   elements <- namedElementVarList(formTree = formTree, style = idStyle)
   isSubform <- vapply(elements, isSubformField, logical(1))
-  names(elements)[isSubform] <- subformCountExpression(names(elements)[isSubform])
+  names(elements)[isSubform] <- subformCountFormula(names(elements)[isSubform])
 
   dplyr::make_tbl(
     c("activityInfoRemoteRecords", "lazy"),

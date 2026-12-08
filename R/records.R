@@ -1307,6 +1307,54 @@ tblNames <- function(x) {
   x$step$vars
 }
 
+# The ids of all subform fields in the forms of a form tree.
+subformFieldIds <- function(formTree) {
+  unlist(lapply(formTree$forms, function(fmSchema) {
+    unlist(lapply(fmSchema$elements, function(e) {
+      if (identical(e$type, "subform")) e$id
+    }))
+  }))
+}
+
+# Rewrites column expressions that name a subform field, such as "<fieldId>" or
+# "<refFieldId>.<fieldId>", to "COUNT(<expression>._id)".
+#
+# In an ActivityInfo formula, a bare subform field is the list of its records'
+# ids. Table columns show the number of subrecords, as in the web interface, so
+# they ask for the count. COUNT(<field>._id) returns that number on servers
+# that resolve a bare subform field to a count as well as on those that resolve
+# it to a list.
+subformCountExpressions <- function(columns, formTree) {
+  subformIds <- subformFieldIds(formTree)
+  if (length(subformIds) == 0 || length(columns) == 0) {
+    return(columns)
+  }
+  lastSegment <- sub("^.*\\.", "", as.character(columns))
+  isSubform <- lastSegment %in% subformIds
+  columns[isSubform] <- sprintf("COUNT(%s._id)", as.character(columns[isSubform]))
+  columns
+}
+
+# Rewrites the fields of a sort list that name a subform column, by its column
+# name or its field id, to the number of subrecords, so that sorting follows the
+# column's values rather than the list of subrecord ids.
+subformCountSort <- function(sort, columns, formTree) {
+  if (is.null(sort)) {
+    return(sort)
+  }
+  lapply(sort, function(s) {
+    field <- s$field
+    if (field %in% names(columns)) {
+      field <- columns[[field]]
+    }
+    countField <- subformCountExpressions(field, formTree)
+    if (!identical(countField, field)) {
+      s$field <- countField
+    }
+    s
+  })
+}
+
 tblFieldTypes <- function(x) {
   columns <- tblColumns(x)
   types <- unlist(lapply(columns, function(y) {
@@ -1616,11 +1664,11 @@ dplyr::filter
 collect.tbl_activityInfoRemoteRecords <- function(x, ...) {
   newTbl <- queryTable(
     x$formTree,
-    columns = tblColumns(x),
+    columns = subformCountExpressions(tblColumns(x), x$formTree),
     asTibble = TRUE,
     makeNames = FALSE,
     filter = tblFilter(x),
-    sort = tblSort(x),
+    sort = subformCountSort(tblSort(x), tblColumns(x), x$formTree),
     window = tblWindow(x)
   )
   class(newTbl) <- c("activityInfo_tbl_df", class(newTbl))

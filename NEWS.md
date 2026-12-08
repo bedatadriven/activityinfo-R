@@ -1,3 +1,12 @@
+## [5.1]
+Changes for servers where a bare subform field is a list:
+- ActivityInfo formulas now treat a bare subform field name as the list of its subrecord ids, not their number. `getRecords()` now asks for `COUNT(<field>._id)` in subform columns, so they still hold the number of subrecords on servers both before and after this change. So does `queryTable()` when it builds the columns itself (a filter, sort or window without columns)
+- `filter()` and `arrange()` on a subform column of a `getRecords()` object compare and sort the number of subrecords. Sorting on a bare subform field fails on servers where it is a list
+- Columns passed to `queryTable()` by the caller are sent unchanged: a bare subform field now returns its record ids as text. Use `COUNT(<field>._id)` for the number of subrecords
+
+Testing:
+- Tests for subform columns as counts and as lists, and for filtering and sorting on them
+
 ## [5.0]
 Potential breaking changes:
 - `hideFromEntry` now hides a field from data entry (previously it hid the field from the table), `hideInTable` now hides a field from the table (previously it was ignored), and `reviewerOnly` now restricts a field to reviewers (previously it was ignored)

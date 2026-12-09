@@ -9,6 +9,34 @@ testthat::test_that("queryTable() returns a data.frame with 2 rows and expected 
   testthat::expect_true(all(c("X.id", "X.lastEditTime", "NAME", "CHILDREN") %in% names(output)))
 })
 
+testthat::test_that("queryTable() returns the number of subrecords in the default subform column", {
+  output <- queryTable(form = personFormId, asTibble = TRUE)
+  testthat::expect_type(output$CHILDREN, "double")
+  testthat::expect_equal(sort(output$CHILDREN), c(6, 6))
+  
+  # with a filter, the columns are built by the client rather than the server
+  filtered <- queryTable(form = personFormId, filter = "NAME == \"Alice\"", asTibble = TRUE, makeNames = FALSE)
+  testthat::expect_type(filtered$Children, "double")
+  testthat::expect_equal(filtered$Children, 6)
+})
+
+testthat::test_that("queryTable() returns a bare subform field as the list of its record ids", {
+  children <- queryTable(childrenSubformId, columns = list(id = "_id", parent = "@parent"), asTibble = TRUE)
+  output <- queryTable(
+    form = personFormId,
+    columns = list(id = "_id", children = "CHILDREN", n = "COUNT(CHILDREN._id)"),
+    asTibble = TRUE)
+
+  testthat::expect_equal(sort(output$n), c(6, 6))
+  testthat::skip_if(is.numeric(output$children), "The server treats a bare subform field as the number of its records.")
+  testthat::expect_type(output$children, "character")
+  for (i in seq_len(nrow(output))) {
+    childIds <- children$id[children$parent == output$id[[i]]]
+    testthat::expect_length(childIds, 6)
+    testthat::expect_true(all(vapply(childIds, grepl, logical(1), x = output$children[[i]], fixed = TRUE)))
+  }
+})
+
 # we should start deprecating makeNames
 testthat::test_that("queryTable() returns a valid data.frame with the same column names as the input columns if the user gives a specific number of 'columns' as input ", {
   input_parameters <- list(

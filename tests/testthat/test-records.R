@@ -207,7 +207,9 @@ testthat::test_that("getRecords() works", {
   # add a sub-form
   
   childSubformId <- cuid()
+  childSubformFieldId <- cuid()
   schema <- addFormField(schema, subformFieldSchema(
+    id = childSubformFieldId,
     code = "child",
     label = "Children",
     description = "Child records",
@@ -258,6 +260,18 @@ testthat::test_that("getRecords() works", {
   
   testthat::test_that('getRecords returns the number of child records',{
     testthat::expect_equal(rcrdsMinDf %>% pull(Children) %>% sum(), 250L)
+  })
+
+  testthat::test_that('getRecords() filters and sorts the subform column on the number of child records', {
+    testthat::expect_identical(tblColumns(rcrdsMin)[["Children"]], sprintf("COUNT(%s._id)", childSubformFieldId))
+    testthat::expect_identical(tblFieldTypes(rcrdsMin)[["Children"]], "Subform")
+    
+    withChildren <- rcrdsMin %>% filter(Children > 0) %>% collect()
+    testthat::expect_equal(nrow(withChildren), 250L)
+    testthat::expect_true(all(withChildren$Children == 1))
+    
+    sorted <- rcrdsMin %>% arrange(desc(Children)) %>% slice_head(n = 1) %>% collect()
+    testthat::expect_equal(sorted$Children, 1)
   })
   
   testthat::test_that('Form data has not changed after upload and collection', {
